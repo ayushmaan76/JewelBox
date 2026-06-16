@@ -1,0 +1,726 @@
+// JewelBox ERP — Modern PostgreSQL Schema
+// Clean redesign for multi-branch, multi-tenant ready jewellery ERP
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ─────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  CASHIER
+  STAFF
+}
+
+enum MetalType {
+  GOLD
+  SILVER
+  PLATINUM
+  DIAMOND
+  OTHER
+}
+
+enum Purity {
+  K24
+  K22
+  K18
+  K14
+  S925
+  S999
+  OTHER
+}
+
+enum StockStatus {
+  IN_STOCK
+  LOW_STOCK
+  OUT_OF_STOCK
+  RESERVED
+  SOLD
+}
+
+enum MovementType {
+  PURCHASE
+  SALE
+  RETURN
+  ADJUSTMENT
+  TRANSFER
+  EXCHANGE
+  REPAIR
+}
+
+enum BillType {
+  INVOICE
+  ESTIMATE
+  HOLD
+}
+
+enum BillStatus {
+  DRAFT
+  HOLD
+  COMPLETED
+  CANCELLED
+  RETURNED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  BANK_TRANSFER
+  CREDIT
+  CHEQUE
+  MIXED
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIAL
+  PAID
+  REFUNDED
+}
+
+enum LedgerType {
+  DEBIT
+  CREDIT
+}
+
+enum ExpenseCategory {
+  SALARY
+  RENT
+  MARKETING
+  UTILITIES
+  MISCELLANEOUS
+}
+
+enum RepairStatus {
+  RECEIVED
+  IN_PROGRESS
+  COMPLETED
+  DELIVERED
+  CANCELLED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  EXPORT
+}
+
+enum NotificationType {
+  LOW_STOCK
+  PAYMENT_DUE
+  RATE_UPDATE
+  SYSTEM
+}
+
+// ─── Organization ────────────────────────────────────────────────────────────
+
+model Branch {
+  id        String   @id @default(cuid())
+  name      String
+  code      String   @unique
+  address   String?
+  city      String?
+  state     String?
+  pincode   String?
+  phone     String?
+  email     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users       User[]
+  inventory   Inventory[]
+  sales       Sale[]
+  purchases   Purchase[]
+  expenses    Expense[]
+  employees   Employee[]
+  settings    Setting[]
+  auditLogs   AuditLog[]
+  repairs     Repair[]
+  goldRates   GoldRate[]
+
+  @@map("branches")
+}
+
+model Setting {
+  id        String   @id @default(cuid())
+  branchId  String
+  key       String
+  value     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([branchId, key])
+  @@map("settings")
+}
+
+// ─── Auth & RBAC ─────────────────────────────────────────────────────────────
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  permissions RolePermission[]
+  users       User[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  resource    String
+  action      String
+  description String?
+  createdAt   DateTime @default(now())
+
+  roles RolePermission[]
+
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  firstName    String
+  lastName     String?
+  phone        String?
+  role         UserRole  @default(STAFF)
+  roleId       String?
+  branchId     String?
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  branch        Branch?        @relation(fields: [branchId], references: [id])
+  customRole    Role?          @relation(fields: [roleId], references: [id])
+  refreshTokens RefreshToken[]
+  sales         Sale[]
+  purchases     Purchase[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+// ─── Master Data ─────────────────────────────────────────────────────────────
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  parentId    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  items    Inventory[]
+
+  @@map("categories")
+}
+
+model Customer {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  firstName     String
+  lastName      String?
+  email         String?
+  phone         String
+  address       String?
+  city          String?
+  state         String?
+  pincode       String?
+  gstin         String?
+  loyaltyPoints Int      @default(0)
+  creditLimit   Decimal  @default(0) @db.Decimal(14, 2)
+  creditBalance Decimal  @default(0) @db.Decimal(14, 2)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sales         Sale[]
+  ledgerEntries CustomerLedger[]
+  repairs       Repair[]
+  oldGold       OldGold[]
+
+  @@map("customers")
+}
+
+model Supplier {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  name          String
+  contactPerson String?
+  email         String?
+  phone         String
+  address       String?
+  city          String?
+  state         String?
+  pincode       String?
+  gstin         String?
+  creditBalance Decimal  @default(0) @db.Decimal(14, 2)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  purchases     Purchase[]
+  ledgerEntries SupplierLedger[]
+
+  @@map("suppliers")
+}
+
+model Employee {
+  id         String   @id @default(cuid())
+  branchId   String
+  code       String   @unique
+  firstName  String
+  lastName   String?
+  phone      String?
+  email      String?
+  designation String?
+  salary     Decimal? @db.Decimal(12, 2)
+  joinDate   DateTime?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@map("employees")
+}
+
+// ─── Rates ───────────────────────────────────────────────────────────────────
+
+model GoldRate {
+  id         String    @id @default(cuid())
+  branchId   String
+  date       DateTime  @db.Date
+  gold24k    Decimal   @db.Decimal(10, 2)
+  gold22k    Decimal   @db.Decimal(10, 2)
+  gold18k    Decimal   @db.Decimal(10, 2)
+  silver     Decimal   @db.Decimal(10, 2)
+  platinum   Decimal   @db.Decimal(10, 2)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@unique([branchId, date])
+  @@map("gold_rates")
+}
+
+// ─── Inventory ───────────────────────────────────────────────────────────────
+
+model Inventory {
+  id            String      @id @default(cuid())
+  branchId      String
+  categoryId    String?
+  sku           String
+  name          String
+  description   String?
+  metalType     MetalType
+  purity        Purity
+  grossWeight   Decimal     @db.Decimal(10, 3)
+  netWeight     Decimal     @db.Decimal(10, 3)
+  stoneWeight   Decimal     @default(0) @db.Decimal(10, 3)
+  makingCharge  Decimal     @default(0) @db.Decimal(12, 2)
+  stoneCharge   Decimal     @default(0) @db.Decimal(12, 2)
+  costPrice     Decimal     @default(0) @db.Decimal(14, 2)
+  sellingPrice  Decimal     @default(0) @db.Decimal(14, 2)
+  barcode       String?     @unique
+  qrCode        String?     @unique
+  huid          String?     @unique
+  hsnCode       String?
+  quantity      Int         @default(1)
+  minStockLevel Int         @default(2)
+  stockStatus   StockStatus @default(IN_STOCK)
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  branch         Branch            @relation(fields: [branchId], references: [id])
+  category       Category?         @relation(fields: [categoryId], references: [id])
+  images         InventoryImage[]
+  movements      StockMovement[]
+  saleItems      SaleItem[]
+  purchaseItems  PurchaseItem[]
+  repairs        Repair[]
+
+  @@unique([branchId, sku])
+  @@index([barcode])
+  @@index([huid])
+  @@index([metalType, purity])
+  @@map("inventory")
+}
+
+model InventoryImage {
+  id          String   @id @default(cuid())
+  inventoryId String
+  url         String
+  publicId    String?
+  isPrimary   Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+
+  @@map("inventory_images")
+}
+
+model StockMovement {
+  id          String       @id @default(cuid())
+  inventoryId String
+  type        MovementType
+  quantity    Int
+  reference   String?
+  notes       String?
+  createdById String?
+  createdAt   DateTime     @default(now())
+
+  inventory Inventory @relation(fields: [inventoryId], references: [id])
+
+  @@index([inventoryId, createdAt])
+  @@map("stock_movements")
+}
+
+// ─── Purchase ────────────────────────────────────────────────────────────────
+
+model Purchase {
+  id            String        @id @default(cuid())
+  branchId      String
+  supplierId    String
+  purchaseNumber String       @unique
+  invoiceRef    String?
+  purchaseDate  DateTime      @default(now())
+  subtotal      Decimal       @db.Decimal(14, 2)
+  gstAmount     Decimal       @default(0) @db.Decimal(14, 2)
+  discount      Decimal       @default(0) @db.Decimal(14, 2)
+  totalAmount   Decimal       @db.Decimal(14, 2)
+  paidAmount    Decimal       @default(0) @db.Decimal(14, 2)
+  paymentStatus PaymentStatus @default(PENDING)
+  notes         String?
+  createdById   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  branch   Branch         @relation(fields: [branchId], references: [id])
+  supplier Supplier       @relation(fields: [supplierId], references: [id])
+  creator  User?          @relation(fields: [createdById], references: [id])
+  items    PurchaseItem[]
+  payments Payment[]
+
+  @@index([supplierId, purchaseDate])
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id           String  @id @default(cuid())
+  purchaseId   String
+  inventoryId  String?
+  description  String
+  metalType    MetalType?
+  purity       Purity?
+  grossWeight  Decimal @db.Decimal(10, 3)
+  netWeight    Decimal @db.Decimal(10, 3)
+  rate         Decimal @db.Decimal(12, 2)
+  makingCharge Decimal @default(0) @db.Decimal(12, 2)
+  gstRate      Decimal @default(3) @db.Decimal(5, 2)
+  gstAmount    Decimal @default(0) @db.Decimal(12, 2)
+  quantity     Int     @default(1)
+  amount       Decimal @db.Decimal(14, 2)
+
+  purchase  Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  inventory Inventory? @relation(fields: [inventoryId], references: [id])
+
+  @@map("purchase_items")
+}
+
+// ─── Sales & Billing ─────────────────────────────────────────────────────────
+
+model Sale {
+  id            String        @id @default(cuid())
+  branchId      String
+  customerId    String?
+  invoiceNumber String        @unique
+  billType      BillType      @default(INVOICE)
+  status        BillStatus    @default(DRAFT)
+  saleDate      DateTime      @default(now())
+  subtotal      Decimal       @db.Decimal(14, 2)
+  discount      Decimal       @default(0) @db.Decimal(14, 2)
+  gstAmount     Decimal       @default(0) @db.Decimal(14, 2)
+  totalAmount   Decimal       @db.Decimal(14, 2)
+  paidAmount    Decimal       @default(0) @db.Decimal(14, 2)
+  profit        Decimal       @default(0) @db.Decimal(14, 2)
+  paymentStatus PaymentStatus @default(PENDING)
+  notes         String?
+  createdById   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  branch   Branch     @relation(fields: [branchId], references: [id])
+  customer Customer?  @relation(fields: [customerId], references: [id])
+  creator  User?      @relation(fields: [createdById], references: [id])
+  items    SaleItem[]
+  payments Payment[]
+  invoice  Invoice?
+
+  @@index([saleDate])
+  @@index([customerId])
+  @@map("sales")
+}
+
+model SaleItem {
+  id           String  @id @default(cuid())
+  saleId       String
+  inventoryId  String?
+  description  String
+  metalType    MetalType?
+  purity       Purity?
+  grossWeight  Decimal @db.Decimal(10, 3)
+  netWeight    Decimal @db.Decimal(10, 3)
+  rate         Decimal @db.Decimal(12, 2)
+  makingCharge Decimal @default(0) @db.Decimal(12, 2)
+  stoneCharge  Decimal @default(0) @db.Decimal(12, 2)
+  discount     Decimal @default(0) @db.Decimal(12, 2)
+  gstRate      Decimal @default(3) @db.Decimal(5, 2)
+  gstAmount    Decimal @default(0) @db.Decimal(12, 2)
+  quantity     Int     @default(1)
+  costPrice    Decimal @default(0) @db.Decimal(14, 2)
+  amount       Decimal @db.Decimal(14, 2)
+  profit       Decimal @default(0) @db.Decimal(14, 2)
+
+  sale      Sale       @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  inventory Inventory? @relation(fields: [inventoryId], references: [id])
+
+  @@map("sale_items")
+}
+
+model Invoice {
+  id            String   @id @default(cuid())
+  saleId        String   @unique
+  invoiceNumber String   @unique
+  pdfUrl        String?
+  s3Key         String?
+  issuedAt      DateTime @default(now())
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@map("invoices")
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  saleId        String?
+  purchaseId    String?
+  method        PaymentMethod
+  amount        Decimal       @db.Decimal(14, 2)
+  reference     String?
+  notes         String?
+  paidAt        DateTime      @default(now())
+  createdAt     DateTime      @default(now())
+
+  sale     Sale?     @relation(fields: [saleId], references: [id])
+  purchase Purchase? @relation(fields: [purchaseId], references: [id])
+
+  @@map("payments")
+}
+
+// ─── Ledgers ─────────────────────────────────────────────────────────────────
+
+model CustomerLedger {
+  id          String     @id @default(cuid())
+  customerId  String
+  date        DateTime   @default(now())
+  type        LedgerType
+  amount      Decimal    @db.Decimal(14, 2)
+  balance     Decimal    @db.Decimal(14, 2)
+  reference   String?
+  description String
+  saleId      String?
+  createdAt   DateTime   @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  @@index([customerId, date])
+  @@map("customer_ledger")
+}
+
+model SupplierLedger {
+  id          String     @id @default(cuid())
+  supplierId  String
+  date        DateTime   @default(now())
+  type        LedgerType
+  amount      Decimal    @db.Decimal(14, 2)
+  balance     Decimal    @db.Decimal(14, 2)
+  reference   String?
+  description String
+  purchaseId  String?
+  createdAt   DateTime   @default(now())
+
+  supplier Supplier @relation(fields: [supplierId], references: [id])
+
+  @@index([supplierId, date])
+  @@map("supplier_ledger")
+}
+
+// ─── Expenses ────────────────────────────────────────────────────────────────
+
+model Expense {
+  id          String          @id @default(cuid())
+  branchId    String
+  category    ExpenseCategory
+  description String
+  amount      Decimal         @db.Decimal(14, 2)
+  expenseDate DateTime        @default(now())
+  reference   String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@index([branchId, expenseDate])
+  @@map("expenses")
+}
+
+// ─── Jewellery-specific ──────────────────────────────────────────────────────
+
+model Repair {
+  id           String       @id @default(cuid())
+  branchId     String
+  customerId   String
+  inventoryId  String?
+  repairNumber String       @unique
+  description  String
+  estimatedCost Decimal     @db.Decimal(12, 2)
+  actualCost   Decimal      @default(0) @db.Decimal(12, 2)
+  status       RepairStatus @default(RECEIVED)
+  receivedAt   DateTime     @default(now())
+  completedAt  DateTime?
+  deliveredAt  DateTime?
+  notes        String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  branch    Branch     @relation(fields: [branchId], references: [id])
+  customer  Customer   @relation(fields: [customerId], references: [id])
+  inventory Inventory? @relation(fields: [inventoryId], references: [id])
+
+  @@map("repairs")
+}
+
+model OldGold {
+  id          String    @id @default(cuid())
+  customerId  String
+  metalType   MetalType @default(GOLD)
+  purity      Purity
+  weight      Decimal   @db.Decimal(10, 3)
+  rate        Decimal   @db.Decimal(12, 2)
+  amount      Decimal   @db.Decimal(14, 2)
+  exchangeSaleId String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  @@map("old_gold")
+}
+
+model Exchange {
+  id            String   @id @default(cuid())
+  exchangeNumber String  @unique
+  customerId    String?
+  oldWeight     Decimal  @db.Decimal(10, 3)
+  oldPurity     Purity
+  oldRate       Decimal  @db.Decimal(12, 2)
+  oldAmount     Decimal  @db.Decimal(14, 2)
+  newSaleId     String?
+  difference    Decimal  @db.Decimal(14, 2)
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  @@map("exchanges")
+}
+
+// ─── System ──────────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  metadata  Json?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  branchId   String?
+  userId     String?
+  action     AuditAction
+  resource   String
+  resourceId String?
+  oldData    Json?
+  newData    Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime    @default(now())
+
+  branch Branch? @relation(fields: [branchId], references: [id])
+  user   User?   @relation(fields: [userId], references: [id])
+
+  @@index([resource, resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

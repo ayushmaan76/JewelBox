@@ -1,0 +1,26 @@
+# Deploy the NestJS API on Render (free tier)
+# After deploy, set VITE_API_URL on Netlify to: https://YOUR-SERVICE.onrender.com/api/v1
+
+services:
+  - type: web
+    name: jewelbox-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run db:generate && npm run build --workspace=@jewelbox/api
+    startCommand: npm run start --workspace=@jewelbox/api
+    healthCheckPath: /api/docs
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_EXPIRES
+        value: 8h
+      - key: CORS_ORIGIN
+        sync: false
+      - key: PORT
+        value: "10000"

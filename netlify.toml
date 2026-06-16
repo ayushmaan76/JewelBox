@@ -1,0 +1,15 @@
+# JewelBox ERP — frontend on Netlify (API must be hosted separately, e.g. Render)
+
+[build]
+  command = "npm ci && npm run build --workspace=@jewelbox/web"
+  publish = "apps/web/dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  NPM_FLAGS = "--legacy-peer-deps"
+
+# SPA — React Router client-side routes
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

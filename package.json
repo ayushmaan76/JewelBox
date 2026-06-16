@@ -1,0 +1,33 @@
+{
+  "name": "jewelbox-erp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Modern Jewellery ERP — production-ready SaaS platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@jewelbox/web & npm run dev --workspace=@jewelbox/api",
+    "dev:web": "npm run dev --workspace=@jewelbox/web",
+    "dev:api": "npm run dev --workspace=@jewelbox/api",
+    "build": "npm run build --workspaces --if-present",
+    "build:web": "npm run build --workspace=@jewelbox/web",
+    "build:api": "npm run build --workspace=@jewelbox/api",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:generate": "npm run db:generate --workspace=@jewelbox/api",
+    "db:migrate": "npm run db:migrate --workspace=@jewelbox/api",
+    "db:seed": "npm run db:seed --workspace=@jewelbox/api",
+    "db:studio": "npm run db:studio --workspace=@jewelbox/api",
+    "prepare": "husky || true"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2"
+  }
+}

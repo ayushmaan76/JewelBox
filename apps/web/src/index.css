@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-brand-50: #fffbeb;
+  --color-brand-100: #fef3c7;
+  --color-brand-200: #fde68a;
+  --color-brand-300: #fcd34d;
+  --color-brand-400: #fbbf24;
+  --color-brand-500: #d4a012;
+  --color-brand-600: #b8860b;
+  --color-brand-700: #92680a;
+  --color-brand-800: #78510d;
+  --color-brand-900: #633f12;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * { @apply border-zinc-200 dark:border-zinc-800; }
+  body {
+    @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-50;
+    font-family: var(--font-sans);
+  }
+}
+
+@media print {
+  body { background: white; color: black; }
+  aside, nav, header, .no-print { display: none !important; }
+  main { padding: 0 !important; overflow: visible !important; }
+  #invoice { max-width: 100% !important; border: none !important; box-shadow: none !important; }
+}
